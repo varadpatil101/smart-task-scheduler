@@ -1,0 +1,9 @@
+target/
+.tmp-synopsis/
+.tmp-synopsis.zip
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
