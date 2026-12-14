@@ -1,0 +1,805 @@
+SMART TASK SCHEDULER
+Greedy Algorithms versus Dynamic Programming
+Detailed Project Documentation
+
+====================================================================
+1. PROJECT IDENTITY
+====================================================================
+
+Project title
+    Smart Task Scheduler: Greedy Algorithms and Dynamic Programming
+
+Project type
+    Full-stack web application and Design and Analysis of Algorithms (DAA)
+    demonstration project.
+
+Primary use case
+    A student or freelancer enters tasks with time intervals, deadline, and
+    profit/priority. The system calculates different schedules and explains
+    when greedy algorithms are correct and when a dynamic-programming solution
+    gives a better answer.
+
+Main technologies
+    Backend: Java 21, Spring Boot 3.4.2, Spring Web, Spring Data JPA
+    Frontend: Thymeleaf, HTML5, CSS3, vanilla JavaScript
+    Database: MySQL 8 or compatible MySQL server
+    Utilities: Maven, Lombok dependency, MySQL Connector/J
+
+Application URL
+    http://localhost:8080/
+
+
+====================================================================
+2. PROBLEM STATEMENT
+====================================================================
+
+People frequently need to decide which tasks to complete when available time is
+limited. The decision can have different objectives:
+
+1. Complete as many non-overlapping tasks as possible.
+2. Complete compatible tasks with the maximum total profit/priority.
+3. Complete one-unit jobs before their deadlines for maximum profit.
+
+These objectives appear similar but require different algorithms. A greedy rule
+that works for the first objective can fail for the second. This project makes
+that difference visible by running multiple strategies on the same task data.
+
+
+====================================================================
+3. FUNCTIONAL REQUIREMENTS IMPLEMENTED
+====================================================================
+
+Task management
+    - Add a task.
+    - Edit an existing task.
+    - Delete an individual task.
+    - Clear all tasks.
+    - View stored tasks in a table.
+    - Import a complete task list from JSON.
+    - Export the currently stored tasks as JSON.
+    - Load normal, greedy-failure, or 50-task random sample data.
+
+Scheduling modules
+    - Activity Selection (greedy).
+    - Weighted Job Scheduling (dynamic programming).
+    - Job Sequencing with Deadlines (greedy).
+    - Greedy-versus-DP comparison for weighted scheduling.
+    - Brute-force verification for inputs containing at most 20 tasks.
+    - Runtime benchmark for 10, 100, 500, and 1000 randomly generated tasks.
+
+Visual output
+    - Selected/unselected task timeline.
+    - Total-profit and task-count summary cards.
+    - Weighted-DP table values.
+    - Deadline-job slot table.
+    - Side-by-side strategy comparison cards.
+    - Runtime chart drawn on an HTML canvas.
+
+
+====================================================================
+4. INPUT DATA MODEL
+====================================================================
+
+Every task is represented by the following fields.
+
+Field       Java type   Required  Meaning
+----------  ----------  --------  --------------------------------------------
+id          Long        Generated Database primary key.
+name        String      Yes       Human-readable task name.
+startTime   Integer     Yes       Inclusive start time as an integer unit.
+endTime     Integer     Yes       End time as an integer unit.
+deadline    Integer     Optional  Completion deadline for deadline sequencing.
+profit      Integer     Yes       Non-negative value, reward, or priority.
+duration    Integer     Optional  Task duration; defaults to endTime-startTime.
+
+Example task JSON
+{
+  "name": "Design mockup",
+  "startTime": 1,
+  "endTime": 4,
+  "deadline": 4,
+  "profit": 50,
+  "duration": 3
+}
+
+Time convention
+    A task with startTime=3 and endTime=5 occupies the interval [3, 5).
+    A task ending at 5 is compatible with a task beginning at 5. This supports
+    the standard scheduling condition: previous.endTime <= next.startTime.
+
+
+====================================================================
+5. VALIDATION RULES AND EDGE CASES
+====================================================================
+
+Validation enforced by the backend
+    - name must not be blank.
+    - startTime must be supplied.
+    - endTime must be supplied.
+    - endTime must be strictly greater than startTime.
+    - profit must be supplied and cannot be negative.
+    - deadline, if supplied, must be at least 1.
+    - duration may be omitted; it is calculated automatically.
+
+Error behavior
+    Invalid task requests return HTTP 400 with a readable message. For example:
+    "End time must be greater than start time."
+
+Empty input behavior
+    The browser shows a friendly message asking the user to add tasks or load
+    a preset before an algorithm is run.
+
+Duplicate and tie behavior
+    Activity/DP ordering is deterministic. Tasks are ordered by:
+    1. end time ascending,
+    2. start time ascending,
+    3. case-insensitive task name ascending,
+    4. database id ascending where present.
+
+    Deadline scheduling orders equal-profit tasks by task name. This makes
+    output repeatable even where more than one valid schedule exists.
+
+
+====================================================================
+6. ALGORITHM 1: ACTIVITY SELECTION USING GREEDY METHOD
+====================================================================
+
+Goal
+    Choose the maximum number of mutually non-overlapping activities.
+
+Input used
+    name, startTime, endTime. Profit is not used in the decision.
+
+Method
+    1. Sort tasks by increasing finish/end time.
+    2. Set lastFinish to negative infinity.
+    3. Traverse the sorted tasks.
+    4. Select a task when task.startTime >= lastFinish.
+    5. After selecting it, update lastFinish to task.endTime.
+
+Why it is optimal
+    The earliest-finishing compatible activity leaves maximum remaining time
+    for all later activities. This is the greedy-choice property for the
+    unweighted activity-selection problem.
+
+Time complexity
+    Sorting: O(n log n)
+    Single traversal: O(n)
+    Overall: O(n log n)
+
+Space complexity
+    O(n) for sorted/selected result collections in this implementation.
+
+Output
+    - Selected task count.
+    - Sum of selected profits (shown as informational output even though profit
+      is not optimized by this algorithm).
+    - Timeline: selected tasks blue; unselected tasks grey.
+
+
+====================================================================
+7. ALGORITHM 2: WEIGHTED JOB SCHEDULING USING DYNAMIC PROGRAMMING
+====================================================================
+
+Goal
+    Select non-overlapping tasks with the maximum total profit.
+
+Input used
+    name, startTime, endTime, profit.
+
+Definitions after sorting jobs by end time
+    job[i]      The i-th task in end-time order, using zero-based Java indexes.
+    p(i)        The last index j < i for which job[j].endTime <= job[i].startTime.
+    dp[k]       Maximum profit using the first k jobs. dp[0] = 0.
+
+Compatibility lookup
+    p(i) is found with binary search rather than scanning every previous job.
+    This allows the complete solution to run in O(n log n).
+
+DP recurrence
+    dp[i + 1] = max(
+        dp[i],
+        job[i].profit + dp[p(i) + 1]
+    )
+
+Interpretation
+    - dp[i] means skip job[i] and retain the best result before it.
+    - job[i].profit + dp[p(i)+1] means choose job[i] and add the best profit
+      available before the most recent compatible job.
+
+Backtracking/reconstruction
+    Starting at the final DP index:
+    - If choosing job[i-1] produces a value strictly greater than dp[i-1], the
+      job is selected and the algorithm jumps to p(i-1)+1.
+    - Otherwise the job is skipped and the index decreases by one.
+    - Selected tasks are reversed at the end to show chronological order.
+
+Time complexity
+    Sorting: O(n log n)
+    n binary searches: O(n log n)
+    DP and reconstruction: O(n)
+    Overall: O(n log n)
+
+Space complexity
+    O(n) for DP values, compatible-job indexes, and output lists.
+
+Output
+    - Maximum achievable profit.
+    - Chosen tasks reconstructed from DP.
+    - All DP table values.
+    - Timeline of selected and unselected tasks.
+
+
+====================================================================
+8. ALGORITHM 3: JOB SEQUENCING WITH DEADLINES USING GREEDY METHOD
+====================================================================
+
+Goal
+    Maximize profit when every job takes exactly one time slot and each job has
+    a deadline.
+
+Input used
+    name, deadline, profit.
+
+Important assumption
+    This algorithm ignores each task's startTime, endTime, and duration. It is
+    a distinct textbook problem in which every job consumes one unit of time.
+
+Method
+    1. Ignore tasks with no deadline.
+    2. Sort remaining jobs by profit descending, then name ascending for ties.
+    3. Determine the largest deadline and create that many initially free slots.
+    4. For each job, search backwards from min(deadline, maximum deadline).
+    5. Place the job in the latest free slot at or before its deadline.
+    6. If no slot is free, reject that job.
+
+Why latest free slot is used
+    Assigning a chosen job as late as possible preserves earlier slots for jobs
+    with tighter deadlines.
+
+Time complexity
+    Sorting costs O(n log n). The simple implementation may search up to n
+    slots per job, so the stated overall complexity is O(n^2).
+
+Space complexity
+    O(D), where D is the maximum deadline and the slot array holds D slots.
+
+Output
+    - Total profit.
+    - Selected tasks.
+    - Slot table showing each slot as a task name or "Free".
+
+
+====================================================================
+9. GREEDY VERSUS DYNAMIC PROGRAMMING COMPARISON
+====================================================================
+
+The Compare tab runs three schedules on the same weighted task set:
+
+1. Greedy highest-profit first
+    Tasks are sorted by profit descending. A task is taken if it does not
+    overlap with any task already chosen.
+
+2. Greedy earliest-finish first
+    Tasks are sorted by end time. A task is taken if it does not overlap with
+    any task already chosen. This rule optimizes count, not weighted profit.
+
+3. Weighted dynamic programming
+    The guaranteed optimal solution for the weighted interval-scheduling model.
+
+Failure condition
+    The application sets greedyFails=true when either greedy score is less than
+    the DP total profit. A warning displays the best greedy result and DP value.
+
+Built-in greedy-failure preset
+    A: [0,1), profit 5
+    B: [1,10), profit 5
+    C: [0,10), profit 50
+    D: [0,5), profit 30
+    E: [5,10), profit 30
+
+    Highest-profit greedy chooses C for 50.
+    Earliest-finish greedy chooses A and B for 10.
+    DP chooses D and E for 60.
+
+    Therefore both greedy rules are worse than the optimal DP result for this
+    data set. The example demonstrates that weighted scheduling has no general
+    greedy-choice property comparable to unweighted activity selection.
+
+
+====================================================================
+10. BRUTE-FORCE BASELINE
+====================================================================
+
+Purpose
+    Verify the weighted DP implementation on small inputs and illustrate why
+    dynamic programming matters.
+
+Method
+    - Enumerate every subset using bit masks from 0 to 2^n - 1.
+    - Check every selected task for overlap with tasks already in the subset.
+    - Keep the compatible subset with the greatest total profit.
+    - On a profit tie, prefer the subset with more tasks.
+
+Complexity
+    O(2^n) subset enumeration, plus compatibility work. It grows rapidly and
+    is deliberately limited to n <= 20 tasks.
+
+Expected verification rule
+    For a valid small task set, weighted DP total profit must equal brute-force
+    total profit. The UI reports whether these two totals match.
+
+
+====================================================================
+11. BENCHMARKING
+====================================================================
+
+Benchmark input sizes
+    10, 100, 500, and 1000 tasks.
+
+Generated-task characteristics
+    - Deterministic Random seed equal to the requested size.
+    - startTime is random within a size-dependent interval.
+    - endTime is startTime plus 1 to 10 units.
+    - deadline is positive and randomly generated.
+    - profit is from 10 to 100.
+
+Measured algorithms
+    - Activity selection.
+    - Weighted dynamic programming.
+    - Deadline job sequencing.
+
+Measurement unit
+    Java System.nanoTime() is used internally. The browser chart labels results
+    as microsecond-scale runtime data for readability. Benchmarks are educational
+    only: results vary by computer load, JVM warm-up, database activity, and
+    browser environment.
+
+Brute force is intentionally excluded from the large benchmark because O(2^n)
+is impractical at these sizes.
+
+
+====================================================================
+12. SOFTWARE ARCHITECTURE
+====================================================================
+
+The application follows a layered Spring Boot architecture.
+
+Browser (HTML/CSS/JavaScript)
+        |
+        | HTTP requests / JSON
+        v
+Controller layer
+        |
+        v
+Service layer (validation, algorithm execution, orchestration)
+        |
+        +---------------------> Repository layer -> MySQL
+        |
+        v
+DTO/model response -> JSON -> Browser visualization
+
+Package structure
+
+com.smartplanner.app
+    SmartTaskSchedulerApplication.java
+    Spring Boot bootstrap class. Explicitly scans entities and repositories.
+
+com.smartplanner.controller
+    PageController.java
+        Returns the Thymeleaf home template for GET /.
+    TaskController.java
+        Defines REST endpoints under /api.
+
+com.smartplanner.dto
+    TaskRequest.java
+        Request payload used for create, update, and import.
+    ScheduleResult.java
+        Shared response for individual algorithm outputs.
+    CompareResult.java
+        Response containing all three comparison schedules and explanation.
+
+com.smartplanner.entity
+    Task.java
+        JPA entity mapped to the tasks MySQL table.
+
+com.smartplanner.mapper
+    TaskMapper.java
+        Converts TaskRequest data to Task entities and applies updates.
+
+com.smartplanner.model
+    BenchmarkPoint.java
+        Holds one benchmark size and three timing measurements.
+
+com.smartplanner.repository
+    TaskRepository.java
+        Spring Data JPA JpaRepository<Task, Long>.
+
+com.smartplanner.service
+    SchedulerService.java
+        Contains all task operations, presets, algorithms, comparison,
+        brute-force validation, and benchmarking.
+
+src/main/resources/templates
+    index.html
+        Main Thymeleaf page.
+
+src/main/resources/static/css
+    app.css
+        Responsive visual styling.
+
+src/main/resources/static/js
+    app.js
+        Browser-side data calls, DOM updates, JSON tools, and canvas chart.
+
+
+====================================================================
+13. DATABASE DESIGN
+====================================================================
+
+Database name
+    smart_task_scheduler
+
+Table
+    tasks
+
+Conceptual SQL representation
+    CREATE TABLE tasks (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        start_time INT NOT NULL,
+        end_time INT NOT NULL,
+        deadline INT NULL,
+        profit INT NOT NULL,
+        duration INT NULL
+    );
+
+Actual schema generation
+    Hibernate/JPA manages table creation or updates through:
+    spring.jpa.hibernate.ddl-auto=update
+
+Persistence behavior
+    - Creating a task inserts one row.
+    - Editing a task updates that row.
+    - Delete removes a single row.
+    - Import/preset performs a full replacement: existing rows are deleted, then
+      the imported/sample rows are saved.
+
+
+====================================================================
+14. REST API REFERENCE
+====================================================================
+
+GET /api/tasks
+    Returns every stored task, deterministically sorted by end/start/name/id.
+
+POST /api/tasks
+    Creates one task.
+    Content-Type: application/json
+    Body: TaskRequest JSON.
+    Success: HTTP 201 and created Task JSON.
+
+PUT /api/tasks/{id}
+    Updates an existing task.
+    Success: HTTP 200 and updated Task JSON.
+    Missing id: HTTP 404.
+
+DELETE /api/tasks/{id}
+    Deletes one task.
+    Success: HTTP 204.
+
+POST /api/tasks/import
+    Replaces all stored tasks with a JSON array of TaskRequest objects.
+    The browser export omits database ids so exported data can be re-imported.
+
+POST /api/presets/normal
+    Replaces all data with five ordinary demo tasks.
+
+POST /api/presets/greedy-fails
+    Replaces all data with the counterexample described in Section 9.
+
+POST /api/presets/large
+    Replaces all data with a reproducible random collection of 50 tasks.
+
+POST /api/solve/activity
+    Runs greedy activity selection on stored tasks.
+
+POST /api/solve/weighted
+    Runs weighted interval scheduling with dynamic programming.
+
+POST /api/solve/deadlines
+    Runs greedy deadline scheduling; ignores tasks with no deadline.
+
+POST /api/solve/compare
+    Runs highest-profit greedy, earliest-finish greedy, and weighted DP.
+
+POST /api/solve/bruteforce
+    Runs exhaustive verification. Fails with HTTP 400 for more than 20 tasks.
+
+GET /api/benchmark
+    Generates benchmark tasks and returns benchmark points. It does not modify
+    the task records currently stored in MySQL.
+
+
+====================================================================
+15. RESPONSE OBJECTS
+====================================================================
+
+ScheduleResult
+    algorithm        Name displayed for the executed algorithm.
+    totalProfit      Sum of selected task profits.
+    taskCount        Number of selected tasks.
+    selectedTasks    Tasks accepted by the algorithm.
+    unselectedTasks  Stored tasks that were not selected.
+    dpTable          DP values; used by weighted scheduling.
+    slots            Slot labels; used by deadline scheduling.
+    complexity       Human-readable complexity description.
+
+CompareResult
+    highestProfitGreedy   ScheduleResult for profit-first greedy.
+    earliestFinishGreedy  ScheduleResult for earliest-finish greedy.
+    dynamicProgramming    ScheduleResult for optimal weighted DP.
+    greedyFails           True if a greedy score is below DP score.
+    explanation           Teaching explanation of the difference.
+
+BenchmarkPoint
+    size          Number of generated tasks.
+    activityNs    Activity-selection elapsed nanoseconds.
+    weightedNs    Weighted-DP elapsed nanoseconds.
+    deadlineNs    Deadline-greedy elapsed nanoseconds.
+
+
+====================================================================
+16. USER INTERFACE DETAILS
+====================================================================
+
+Overall layout
+    Desktop: left input/data panel and right task/results area.
+    Small screens: responsive single-column layout.
+
+Input panel fields
+    - Name
+    - Start
+    - End
+    - Deadline (optional)
+    - Profit / priority
+    - Duration (optional; automatic if empty)
+
+Task table
+    Shows task name, start, end, deadline, profit, Edit, and Delete buttons.
+
+Preset controls
+    - Normal case
+    - Greedy fails
+    - 50 random tasks
+
+Data controls
+    - Export JSON downloads smart-scheduler-tasks.json.
+    - Import JSON reads a local JSON array and replaces current data.
+
+Tabs
+    - Activity Selection
+    - Weighted DP
+    - Deadlines
+    - Compare
+    - Analysis
+
+Timeline behavior
+    The horizontal left margin is proportional to start time and width is
+    proportional to task duration relative to the maximum end time. Blue bars
+    are selected; grey bars are unselected. It is a conceptual Gantt-style
+    visualization, not a pixel-perfect calendar scale.
+
+Canvas chart
+    The benchmark chart uses no external chart library. JavaScript draws axis
+    lines, size labels, three coloured line series, and data points directly on
+    the HTML canvas.
+
+
+====================================================================
+17. CONFIGURATION
+====================================================================
+
+File
+    src/main/resources/application.properties
+
+Important properties
+    spring.application.name=smart-task-scheduler
+    spring.datasource.url=jdbc:mysql://localhost:3306/smart_task_scheduler?... 
+    spring.datasource.username=root
+    spring.datasource.password=YOUR_MYSQL_PASSWORD
+    spring.jpa.hibernate.ddl-auto=update
+    spring.jpa.show-sql=false
+    spring.thymeleaf.cache=false
+
+Required action before first startup
+    Replace YOUR_MYSQL_PASSWORD with the password for the configured MySQL user.
+
+Database behavior
+    The JDBC URL includes createDatabaseIfNotExist=true. A MySQL user must have
+    permission to create/access the smart_task_scheduler database, or the URL
+    and privileges must be adjusted.
+
+Security note
+    For a production deployment, do not commit credentials. Use environment
+    variables, a secrets manager, or an external protected configuration file.
+
+
+====================================================================
+18. BUILD AND RUN PROCEDURE
+====================================================================
+
+Prerequisites
+    1. JDK 21 or later compatible with the Maven configuration.
+    2. Maven installed and available as mvn.
+    3. MySQL service running.
+    4. Valid MySQL username/password in application.properties.
+
+Run from the project folder
+    mvn spring-boot:run
+
+Open in browser
+    http://localhost:8080/
+
+Build/test compilation
+    mvn test
+
+Production-style package
+    mvn clean package
+
+Run packaged JAR
+    java -jar target/smart-task-scheduler-1.0.0.jar
+
+Common startup issue already addressed
+    Because the application class is in com.smartplanner.app while repositories
+    are in com.smartplanner.repository, the bootstrap class explicitly uses
+    @EntityScan("com.smartplanner.entity") and
+    @EnableJpaRepositories("com.smartplanner.repository"). This prevents the
+    "No qualifying bean of type TaskRepository" startup error.
+
+
+====================================================================
+19. TESTING CHECKLIST
+====================================================================
+
+Manual functional tests
+    [ ] Add one valid task; confirm it appears in the table.
+    [ ] Try endTime <= startTime; confirm a friendly validation error.
+    [ ] Add touching tasks such as [0,2) and [2,4); confirm both are compatible.
+    [ ] Edit a task and verify stored data changes.
+    [ ] Delete a task and verify it disappears.
+    [ ] Export task JSON, clear tasks, import the saved JSON, and verify restore.
+    [ ] Load Normal case and execute each algorithm.
+    [ ] Load Greedy fails, select Compare, and verify DP=60, profit greedy=50,
+        earliest-finish greedy=10.
+    [ ] With 20 or fewer tasks, run Weighted DP then Verify DP with brute force;
+        confirm equal totals.
+    [ ] With more than 20 tasks, verify brute-force endpoint returns a limit
+        message rather than attempting an impractical operation.
+    [ ] Run benchmark and confirm four x-axis sizes and three lines appear.
+
+Algorithm correctness tests recommended for future expansion
+    - Empty task set.
+    - One task.
+    - Fully overlapping tasks.
+    - Fully non-overlapping tasks.
+    - Equal start/end times with deterministic names.
+    - Zero-profit task.
+    - Deadline smaller than, equal to, and greater than number of jobs.
+    - Random sets n <= 20: weighted DP profit must equal brute-force profit.
+
+
+====================================================================
+20. CURRENT LIMITATIONS
+====================================================================
+
+    - No login, user account, or multi-user ownership model.
+    - One shared local task table; importing data replaces all existing tasks.
+    - Integer time units only; no date/time zone or calendar-date handling.
+    - Deadline sequencing assumes one time unit per job.
+    - Weighted greedy comparison is educational; it is not presented as an
+      optimal algorithm.
+    - No task dependencies, recurrence, resource capacity, or team assignment.
+    - Brute force is limited to 20 tasks due to exponential growth.
+    - Benchmarks are local measurements and should not be treated as stable
+      performance guarantees.
+    - No automated JUnit algorithm test suite yet; Maven currently confirms
+      compilation and test execution setup.
+
+
+====================================================================
+21. POTENTIAL FUTURE ENHANCEMENTS
+====================================================================
+
+    - Add Spring Security authentication and per-user task data.
+    - Use LocalDateTime for actual calendar scheduling.
+    - Add calendar drag-and-drop and calendar integration.
+    - Support task dependencies and precedence constraints.
+    - Support multiple workers/resources and capacity constraints.
+    - Add recurrence, reminders, and notifications.
+    - Add CSV import/export in addition to JSON.
+    - Add JUnit parameterized tests and integration tests with Testcontainers.
+    - Add a disjoint-set optimisation for deadline scheduling where appropriate.
+    - Add visual DP-recurrence explanations and step-by-step execution mode.
+    - Add Pareto/multi-objective scheduling that balances profit, urgency,
+      workload, and personal wellbeing.
+    - Add deployment profiles and environment-based configuration.
+
+
+====================================================================
+22. IMPORTANT DEMONSTRATION SCRIPT
+====================================================================
+
+For a project viva or classroom demonstration:
+
+1. Start the app and explain the task fields.
+2. Load the "Greedy fails" preset.
+3. Open Compare and click "Compare strategies".
+4. Point out:
+       Highest-profit greedy = 50 (chooses C)
+       Earliest-finish greedy = 10 (chooses A and B)
+       Dynamic programming = 60 (chooses D and E)
+5. Explain that activity selection optimizes number of activities and has a
+   greedy-choice property, whereas weighted scheduling optimizes value and
+   requires comparison of alternatives through DP.
+6. Open Weighted DP and show the DP table and reconstructed schedule.
+7. Open Activity Selection and show the compatible-task timeline.
+8. Open Deadlines and explain the one-unit-job assumption and slot placement.
+9. Open Analysis, run the benchmark, and explain complexity growth.
+10. For a small set, use brute force to verify the DP total.
+
+
+====================================================================
+23. SOURCE FILE INDEX
+====================================================================
+
+pom.xml
+    Maven dependencies, Java version, Spring Boot plugin.
+
+src/main/java/com/smartplanner/app/SmartTaskSchedulerApplication.java
+    Spring Boot main method and JPA scanning configuration.
+
+src/main/java/com/smartplanner/controller/PageController.java
+    Serves the home page.
+
+src/main/java/com/smartplanner/controller/TaskController.java
+    Exposes the REST API.
+
+src/main/java/com/smartplanner/service/SchedulerService.java
+    Primary business and algorithm implementation.
+
+src/main/java/com/smartplanner/entity/Task.java
+    Persistent task entity.
+
+src/main/java/com/smartplanner/repository/TaskRepository.java
+    Database repository interface.
+
+src/main/java/com/smartplanner/dto/TaskRequest.java
+    Validated task input model.
+
+src/main/java/com/smartplanner/dto/ScheduleResult.java
+    Algorithm-result response model.
+
+src/main/java/com/smartplanner/dto/CompareResult.java
+    Comparison response model.
+
+src/main/java/com/smartplanner/mapper/TaskMapper.java
+    Input-to-entity mapper and update helper.
+
+src/main/java/com/smartplanner/model/BenchmarkPoint.java
+    Benchmark response model.
+
+src/main/resources/templates/index.html
+    Single-page Thymeleaf UI structure.
+
+src/main/resources/static/css/app.css
+    UI layout, colours, responsive rules, timeline/card styling.
+
+src/main/resources/static/js/app.js
+    REST calls, form handling, task table, tabs, JSON tools, result rendering,
+    timeline generation, brute-force verification, and benchmark chart.
+
+src/main/resources/application.properties
+    Database and Spring application configuration.
+
+END OF DETAILED DOCUMENTATION
